@@ -47,7 +47,7 @@ export function LearnFeed() {
       }))
     );
 
-  const [topic, setTopic] = useState("JavaScript closures");
+  const [topic, setTopic] = useState("");
   const [level, setLevel] = useState<"beginner" | "intermediate">("beginner");
   const [deckProgress, setDeckProgress] = useState({ done: 0, total: 0 });
 

@@ -15,6 +15,7 @@ VibeLearn is a modern, swipe-based micro-learning platform built with Next.js, F
    cp .env.example .env.local
    ```
    You need **at least one** of these:
+   - `GROQ_API_KEY` (from [Groq Console](https://console.groq.com/keys) — free tier)
    - `GEMINI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/))
    - `OPENAI_API_KEY` (from [OpenAI Dashboard](https://platform.openai.com/))
 
@@ -23,14 +24,16 @@ VibeLearn is a modern, swipe-based micro-learning platform built with Next.js, F
    npm run dev
    ```
 
-## 🌐 Deployment (Vercel)
+## 🌐 Deployment (Vercel or any host)
 
-When deploying to Vercel, you **must** configure your environment variables in the Vercel Dashboard:
+`.env.local` is **not** uploaded to Git or to your host. Production builds do not see those values, so the API route has no keys until you add them on the server.
 
-1. Go to **Settings** > **Environment Variables**.
-2. Add your `GEMINI_API_KEY` or `OPENAI_API_KEY`.
-3. (Optional) Set `ALLOW_DEMO_CARDS=true` if you want the "Get Started" demo decks to work without an API key in production.
-4. Redeploy your project.
+1. Open your project on the host (e.g. Vercel **Settings** → **Environment Variables**).
+2. Add the same variables you use locally, e.g. `GROQ_API_KEY`, `OPENAI_API_KEY`, and/or `GEMINI_API_KEY` (at least one).
+3. Apply them to **Production** (and **Preview** if you want previews to work).
+4. **Redeploy** so the new env vars are picked up (a new deployment is required after changing secrets).
+
+(Optional) `ALLOW_DEMO_CARDS=true` lets the app serve demo decks without any AI key in production.
 
 ## 🛠️ Tech Stack
 - **Framework:** Next.js 14 (App Router)

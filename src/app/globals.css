@@ -33,6 +33,72 @@ body {
 }
 
 @layer utilities {
+  /**
+   * Thin, low-contrast scrollbars that match the dark UI (wheel / touch / keyboard still scroll).
+   * WebKit + Firefox; Windows no longer shows a harsh default rail.
+   */
+  .scrollbar-vibe {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(99, 102, 241, 0.38) rgba(255, 255, 255, 0.04);
+  }
+
+  .scrollbar-vibe::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .scrollbar-vibe::-webkit-scrollbar-track {
+    margin-block: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 999px;
+  }
+
+  .scrollbar-vibe::-webkit-scrollbar-thumb {
+    background: linear-gradient(
+      180deg,
+      rgba(99, 102, 241, 0.45),
+      rgba(168, 85, 247, 0.35)
+    );
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .scrollbar-vibe::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(
+      180deg,
+      rgba(129, 140, 248, 0.65),
+      rgba(192, 132, 252, 0.5)
+    );
+    background-clip: padding-box;
+  }
+
+  /** Inner card bodies: gutter without widening the card layout when possible */
+  .scrollbar-vibe-inner {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(99, 102, 241, 0.32) rgba(0, 0, 0, 0.2);
+  }
+
+  .scrollbar-vibe-inner::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .scrollbar-vibe-inner::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 999px;
+  }
+
+  .scrollbar-vibe-inner::-webkit-scrollbar-thumb {
+    background: rgba(99, 102, 241, 0.4);
+    border-radius: 999px;
+  }
+
+  .scrollbar-vibe-inner::-webkit-scrollbar-thumb:hover {
+    background: rgba(129, 140, 248, 0.6);
+  }
+
   .text-balance {
     text-wrap: balance;
   }

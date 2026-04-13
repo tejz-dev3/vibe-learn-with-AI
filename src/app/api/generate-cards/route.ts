@@ -44,8 +44,8 @@ export async function POST(request: Request) {
     if (message === "NO_AI_PROVIDER") {
       return NextResponse.json(
         {
-          error:
-            "AI is not configured. Add OPENAI_API_KEY or GEMINI_API_KEY to .env.local, or set ALLOW_DEMO_CARDS=true for a demo deck.",
+        error:
+            "AI is not configured. Add GROQ_API_KEY (free tier at console.groq.com), OPENAI_API_KEY, or GEMINI_API_KEY to your environment variables (or .env.local), or set ALLOW_DEMO_CARDS=true for a demo deck.",
         },
         { status: 503 }
       );

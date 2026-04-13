@@ -88,7 +88,7 @@ export function LearnFeed() {
 
   return (
     <motion.div
-      className="flex min-h-0 flex-1 flex-col gap-3 px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:gap-4 sm:px-0 sm:pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className="flex min-h-0 flex-1 flex-col gap-3 px-1 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1 sm:gap-4 sm:px-0 sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
       variants={container}
       initial="hidden"
       animate="show"
@@ -119,7 +119,7 @@ export function LearnFeed() {
         />
       </motion.div>
 
-      <div className="flex min-h-[clamp(220px,36dvh,560px)] flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-[min(42dvh,24rem)] flex-1 flex-col overflow-visible sm:min-h-[min(48dvh,28rem)]">
         <FeedDeckArea
           loading={loading}
           cards={cards}

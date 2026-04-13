@@ -46,7 +46,7 @@ function SiteShellComponent({
             "lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-8 lg:px-10 lg:pb-8",
             "transition-[gap,padding] duration-300 ease-out",
             scrollable
-              ? "flex-1 overflow-x-hidden overflow-y-auto"
+              ? "scrollbar-vibe flex-1 overflow-x-hidden overflow-y-auto"
               : "flex-1 overflow-x-hidden overflow-y-hidden"
           )}
         >

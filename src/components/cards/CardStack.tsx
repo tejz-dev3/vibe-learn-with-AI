@@ -136,9 +136,9 @@ function CardStackComponent({
   return (
     <DeckControlsProvider value={deckControlsValue}>
       <div
-        className={`relative flex min-h-0 flex-1 flex-col items-center justify-center px-1 sm:px-2 ${className ?? ""}`}
+        className={`relative flex min-h-0 flex-1 flex-col items-center justify-start px-1 pb-1 sm:px-2 ${className ?? ""}`}
       >
-        <div className="relative h-full min-h-[min(280px,52dvh)] w-full max-w-[min(100%,360px)]">
+        <div className="relative h-full min-h-[min(280px,42dvh)] max-h-[min(640px,calc(100dvh-15.5rem))] w-full max-w-[min(100%,360px)] shrink-0">
           {slice.map((card, i) => (
             <div
               key={card.id}

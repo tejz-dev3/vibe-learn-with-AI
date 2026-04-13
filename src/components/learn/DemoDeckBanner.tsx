@@ -19,12 +19,16 @@ function DemoDeckBannerComponent({ visible }: DemoDeckBannerProps) {
     >
       Demo deck · add{" "}
       <span className="font-mono text-[10px] text-indigo-100/90">
-        OPENAI_API_KEY
+        GROQ_API_KEY
       </span>{" "}
-      or{" "}
+      (free),{" "}
       <span className="font-mono text-[10px] text-indigo-100/90">
+        OPENAI_API_KEY
+      </span>
+      , or{" "}
+      {/* <span className="font-mono text-[10px] text-indigo-100/90">
         GEMINI_API_KEY
-      </span>{" "}
+      </span>{" "} */}
       in <span className="font-mono text-[10px]">.env.local</span> for real AI.
     </motion.div>
   );

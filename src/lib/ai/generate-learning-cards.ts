@@ -76,6 +76,96 @@ function allowDemoWithoutApiKeys(): boolean {
   return process.env.NODE_ENV === "development";
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Billing / daily quota — retries do not help; user must fix Google Cloud / AI Studio or use another provider. */
+function isGeminiQuotaOrBillingError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    /exceeded your current quota|quota exceeded|billing details|free_tier|GenerateRequestsPerDay|limit:\s*0/i.test(
+      msg
+    ) || /generativelanguage\.googleapis\.com\/generate_content_free_tier/i.test(msg)
+  );
+}
+
+/** Parses "Please retry in 46.147241178s" from Gemini error messages (RPM / burst limits). */
+function parseGeminiRetryAfterMs(error: unknown): number | undefined {
+  const msg = error instanceof Error ? error.message : String(error);
+  const m = /Please retry in ([\d.]+)\s*s/i.exec(msg);
+  if (!m) return undefined;
+  const sec = Number.parseFloat(m[1]);
+  if (!Number.isFinite(sec) || sec < 0) return undefined;
+  return Math.min(Math.ceil(sec * 1000) + 200, 120_000);
+}
+
+/** Transient overload / capacity — not quota/billing exhaustion. */
+function isTransientGeminiError(error: unknown): boolean {
+  if (isGeminiQuotaOrBillingError(error)) return false;
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/\b(503|429|502|500|504)\b/.test(msg)) return true;
+  if (/high demand|service unavailable|unavailable|overloaded|try again later|resource_exhausted/i.test(msg))
+    return true;
+  return false;
+}
+
+function backoffMs(attemptIndex: number): number {
+  const base = 1000 * 2 ** attemptIndex;
+  const jitter = Math.floor(Math.random() * 400);
+  return Math.min(base + jitter, 12_000);
+}
+
+const GEMINI_QUOTA_USER_MESSAGE = `Gemini blocked this request due to quota or billing. Options: (1) Add GROQ_API_KEY from https://console.groq.com/docs/models (free tier) for inference without Gemini, (2) set OPENAI_API_KEY, or (3) fix billing in Google AI Studio. Details: https://ai.google.dev/gemini-api/docs/rate-limits`;
+
+/** Groq Cloud: free tier + fast inference; OpenAI-compatible chat completions. */
+async function generateWithGroq(
+  topic: string,
+  level: "beginner" | "intermediate"
+): Promise<ValidatedGeneratedCard[]> {
+  const key = process.env.GROQ_API_KEY;
+  if (!key) throw new Error("GROQ_API_KEY missing");
+
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
+      temperature: 0.55,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: buildUserPrompt(topic, level) },
+      ],
+    }),
+  });
+
+  const data = (await res.json()) as {
+    error?: { message?: string };
+    choices?: { message?: { content?: string } }[];
+  };
+
+  if (!res.ok) {
+    throw new Error(data.error?.message ?? `Groq request failed (${res.status})`);
+  }
+
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) throw new Error("Empty response from Groq");
+
+  const parsed = parseJsonPayload(content) as { cards?: unknown };
+  const cards = Array.isArray(parsed) ? parsed : parsed.cards;
+  if (!Array.isArray(cards)) {
+    throw new Error("Model response did not contain a cards array");
+  }
+
+  return generatedCardsResponseSchema
+    .parse(cards)
+    .map(normalizeValidatedCard);
+}
+
 async function generateWithOpenAI(
   topic: string,
   level: "beginner" | "intermediate"
@@ -127,63 +217,120 @@ async function generateWithGemini(
   topic: string,
   level: "beginner" | "intermediate"
 ): Promise<ValidatedGeneratedCard[]> {
+  const { GoogleGenerativeAI } = await import("@google/generative-ai");
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY missing");
 
-  const model = process.env.GEMINI_MODEL ?? "gemini-1.5-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+  const genAI = new GoogleGenerativeAI(key);
+  const primary = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+  const fallback = process.env.GEMINI_MODEL_FALLBACK ?? "gemini-2.0-flash";
+  const modelChain = [primary, fallback].filter((m, i, arr) => arr.indexOf(m) === i);
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [{ text: `${SYSTEM_PROMPT}\n\n${buildUserPrompt(topic, level)}` }],
-        },
-      ],
+  const prompt = `${SYSTEM_PROMPT}\n\n${buildUserPrompt(topic, level)}`;
+  const retriesPerModel = 3;
+  let lastError: unknown;
+
+  for (const modelName of modelChain) {
+    const model = genAI.getGenerativeModel({
+      model: modelName,
       generationConfig: {
         temperature: 0.55,
         responseMimeType: "application/json",
       },
-    }),
-  });
+    });
 
-  const data = (await res.json()) as {
-    error?: { message?: string };
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
+    for (let attempt = 0; attempt < retriesPerModel; attempt++) {
+      try {
+        const result = await model.generateContent(prompt);
+        const response = await result.response;
+        const text = response.text();
 
-  if (!res.ok) {
-    throw new Error(data.error?.message ?? `Gemini request failed (${res.status})`);
+        if (!text) throw new Error("Empty response from Gemini");
+
+        const parsed = parseJsonPayload(text) as { cards?: unknown };
+        const cards = Array.isArray(parsed) ? parsed : parsed.cards;
+        if (!Array.isArray(cards)) {
+          throw new Error("Model response did not contain a cards array");
+        }
+
+        return generatedCardsResponseSchema
+          .parse(cards)
+          .map(normalizeValidatedCard);
+      } catch (e) {
+        lastError = e;
+        if (isGeminiQuotaOrBillingError(e)) {
+          throw new Error(GEMINI_QUOTA_USER_MESSAGE);
+        }
+        if (!isTransientGeminiError(e)) throw e;
+        if (attempt >= retriesPerModel - 1) break;
+        const retryAfter = parseGeminiRetryAfterMs(e);
+        await delay(retryAfter ?? backoffMs(attempt));
+      }
+    }
   }
 
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error("Empty response from Gemini");
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError ?? "Gemini generation failed"));
+}
 
-  const parsed = parseJsonPayload(text) as { cards?: unknown };
-  const cards = Array.isArray(parsed) ? parsed : parsed.cards;
-  if (!Array.isArray(cards)) {
-    throw new Error("Model response did not contain a cards array");
+type AiProvider = "groq" | "openai" | "gemini";
+
+function buildProviderChain(): AiProvider[] {
+  const explicit = process.env.AI_PROVIDER?.trim().toLowerCase();
+  if (explicit === "groq" && process.env.GROQ_API_KEY) return ["groq"];
+  if (explicit === "openai" && process.env.OPENAI_API_KEY) return ["openai"];
+  if (explicit === "gemini" && process.env.GEMINI_API_KEY) return ["gemini"];
+
+  const chain: AiProvider[] = [];
+  if (process.env.GROQ_API_KEY) chain.push("groq");
+  if (process.env.OPENAI_API_KEY) chain.push("openai");
+
+  const hasGroqOrOpenAI = Boolean(process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY);
+  const allowGeminiFallback =
+    process.env.GEMINI_FALLBACK === "true" || process.env.GEMINI_FALLBACK === "1";
+
+  if (process.env.GEMINI_API_KEY) {
+    if (!hasGroqOrOpenAI || allowGeminiFallback) {
+      chain.push("gemini");
+    }
   }
 
-  return generatedCardsResponseSchema
-    .parse(cards)
-    .map(normalizeValidatedCard);
+  return chain;
+}
+
+async function generateWithProvider(
+  provider: AiProvider,
+  topic: string,
+  level: "beginner" | "intermediate"
+): Promise<ValidatedGeneratedCard[]> {
+  switch (provider) {
+    case "groq":
+      return generateWithGroq(topic, level);
+    case "openai":
+      return generateWithOpenAI(topic, level);
+    case "gemini":
+      return generateWithGemini(topic, level);
+    default: {
+      const _exhaustive: never = provider;
+      return _exhaustive;
+    }
+  }
 }
 
 /**
- * Prefers OpenAI when OPENAI_API_KEY is set; otherwise Gemini if GEMINI_API_KEY is set.
+ * Tries providers in order: Groq → OpenAI → Gemini (unless AI_PROVIDER forces one).
+ * Gemini is only used as a fallback when Groq/OpenAI are absent, or when GEMINI_FALLBACK=true
+ * (so a broken Gemini quota does not mask Groq/OpenAI errors).
  * In development (or when ALLOW_DEMO_CARDS=true), returns a demo deck if no provider keys exist.
  */
 export async function generateLearningCards(
   topic: string,
   level: "beginner" | "intermediate"
 ): Promise<GenerateLearningCardsResult> {
-  const hasOpenAI = Boolean(process.env.OPENAI_API_KEY);
-  const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+  const chain = buildProviderChain();
 
-  if (!hasOpenAI && !hasGemini) {
+  if (chain.length === 0) {
     if (allowDemoWithoutApiKeys()) {
       return {
         cards: generatedCardsResponseSchema.parse(buildDemoCards(topic, level)),
@@ -193,9 +340,17 @@ export async function generateLearningCards(
     throw new Error("NO_AI_PROVIDER");
   }
 
-  if (hasOpenAI) {
-    return { cards: await generateWithOpenAI(topic, level), demo: false };
+  let lastError: unknown;
+  for (const provider of chain) {
+    try {
+      const cards = await generateWithProvider(provider, topic, level);
+      return { cards, demo: false };
+    } catch (e) {
+      lastError = e;
+    }
   }
 
-  return { cards: await generateWithGemini(topic, level), demo: false };
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError ?? "Generation failed"));
 }

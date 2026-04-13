@@ -164,12 +164,12 @@ function SwipeCardComponent({
         >
           <div
             className={cn(
-              "flex max-h-[min(420px,72dvh)] flex-col overflow-hidden rounded-2xl",
+              "flex max-h-[min(560px,calc(100dvh-13rem))] flex-col overflow-hidden rounded-2xl",
               "bg-zinc-950/75 backdrop-blur-xl",
               "border border-white/[0.07]"
             )}
           >
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
+            <div className="scrollbar-vibe-inner min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden overscroll-y-contain p-4">
               <p
                 className={cn(
                   "text-[10px] font-semibold uppercase tracking-[0.2em]",

@@ -3,25 +3,73 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #0f0f0f;
+  --foreground: #f4f4f8;
+  --muted: #8b8b9a;
+  --neon-cyan: #38bdf8;
+  --neon-blue: #6366f1;
+  --neon-fuchsia: #e879f9;
+  --neon-violet: #a855f7;
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-surface: rgba(255, 255, 255, 0.05);
+  --shell-outer: #080808;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 body {
   color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--shell-outer);
+  font-feature-settings: "rlig" 1, "calt" 1;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: none;
 }
 
 @layer utilities {
   .text-balance {
     text-wrap: balance;
+  }
+
+  .bg-vibe-bg {
+    background-color: #0f0f0f;
+    background-image:
+      radial-gradient(
+        ellipse 130% 90% at 50% -25%,
+        rgba(99, 102, 241, 0.28),
+        transparent 55%
+      ),
+      radial-gradient(
+        ellipse 100% 70% at 100% 30%,
+        rgba(168, 85, 247, 0.2),
+        transparent 50%
+      ),
+      radial-gradient(
+        ellipse 90% 60% at 0% 85%,
+        rgba(56, 189, 248, 0.12),
+        transparent 48%
+      ),
+      radial-gradient(
+        circle at 50% 100%,
+        rgba(15, 15, 15, 0.9),
+        #0f0f0f 70%
+      );
+  }
+
+  .text-gradient-neon {
+    @apply bg-gradient-to-r from-sky-300 via-fuchsia-400 to-indigo-400 bg-clip-text text-transparent;
+  }
+
+  .glow-ring {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.08),
+      0 0 40px rgba(99, 102, 241, 0.15),
+      0 0 80px rgba(168, 85, 247, 0.08);
   }
 }

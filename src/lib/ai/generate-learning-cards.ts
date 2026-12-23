@@ -126,44 +126,92 @@ async function generateWithGroq(
   const key = process.env.GROQ_API_KEY;
   if (!key) throw new Error("GROQ_API_KEY missing");
 
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
-      temperature: 0.55,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: buildUserPrompt(topic, level) },
-      ],
-    }),
-  });
+  // Groq deprecated llama-3.3-70b-versatile, llama-3.1-8b-instant, and llama3-*-8192 on free/dev tiers.
+  // Use active production replacements with a fallback chain so retired or restricted models do not break generation.
+  const primary = process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+  const fallback = process.env.GROQ_MODEL_FALLBACK ?? "openai/gpt-oss-20b";
+  const modelChain = [
+    primary,
+    fallback,
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+  ].filter((m, i, arr): m is string => Boolean(m) && arr.indexOf(m) === i);
 
-  const data = (await res.json()) as {
-    error?: { message?: string };
-    choices?: { message?: { content?: string } }[];
-  };
+  let lastError: unknown;
 
-  if (!res.ok) {
-    throw new Error(data.error?.message ?? `Groq request failed (${res.status})`);
+  for (let i = 0; i < modelChain.length; i++) {
+    const model = modelChain[i];
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.55,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: buildUserPrompt(topic, level) },
+          ],
+        }),
+      });
+
+      const data = (await res.json()) as {
+        error?: { message?: string };
+        choices?: { message?: { content?: string } }[];
+      };
+
+      if (!res.ok) {
+        const errorMsg = data.error?.message ?? `Groq request failed (${res.status})`;
+        const isModelAvailabilityError =
+          res.status === 404 ||
+          /does not exist|do not have access|decommissioned|not found/i.test(errorMsg);
+
+        if (isModelAvailabilityError && i < modelChain.length - 1) {
+          console.warn(
+            `Groq model "${model}" unavailable (${errorMsg}), falling back to "${modelChain[i + 1]}"...`
+          );
+          lastError = new Error(errorMsg);
+          continue;
+        }
+
+        throw new Error(errorMsg);
+      }
+
+      const content = data.choices?.[0]?.message?.content;
+      if (!content) throw new Error("Empty response from Groq");
+
+      const parsed = parseJsonPayload(content) as { cards?: unknown };
+      const cards = Array.isArray(parsed) ? parsed : parsed.cards;
+      if (!Array.isArray(cards)) {
+        throw new Error("Model response did not contain a cards array");
+      }
+
+      return generatedCardsResponseSchema
+        .parse(cards)
+        .map(normalizeValidatedCard);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isModelAvailabilityError =
+        /does not exist|do not have access|decommissioned|not found/i.test(msg);
+      if (isModelAvailabilityError && i < modelChain.length - 1) {
+        console.warn(
+          `Groq model "${model}" failed, falling back to "${modelChain[i + 1]}"...`
+        );
+        continue;
+      }
+      throw err;
+    }
   }
 
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error("Empty response from Groq");
-
-  const parsed = parseJsonPayload(content) as { cards?: unknown };
-  const cards = Array.isArray(parsed) ? parsed : parsed.cards;
-  if (!Array.isArray(cards)) {
-    throw new Error("Model response did not contain a cards array");
-  }
-
-  return generatedCardsResponseSchema
-    .parse(cards)
-    .map(normalizeValidatedCard);
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError ?? "Groq generation failed"));
 }
 
 async function generateWithOpenAI(
